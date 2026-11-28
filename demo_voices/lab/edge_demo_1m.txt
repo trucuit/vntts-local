@@ -1,0 +1,5 @@
+Kính chào quý khách. Đây là bản demo giọng nam tiếng Việt được tạo bằng Microsoft Edge Neural TTS, mô phỏng cách J2TEAM TTS đang sử dụng. Trong bản đọc này, giọng sẽ giữ tốc độ vừa phải, ngắt nghỉ rõ ràng, và phù hợp cho nội dung giải thích, video ngắn, podcast, hoặc đọc bài viết dài.
+
+Khi tạo nội dung bằng giọng đọc tự động, điều quan trọng không chỉ là chọn đúng engine, mà còn là chuẩn bị văn bản sạch. Câu nên ngắn vừa đủ, dấu chấm và dấu phẩy cần đặt đúng vị trí, số liệu nên viết thành chữ nếu muốn giọng đọc tự nhiên hơn. Ví dụ, thay vì viết mười giờ sáng bằng số, ta có thể viết rõ là mười giờ sáng để hệ thống đọc mượt hơn.
+
+Nếu cần đọc file dài, hệ thống có thể chia văn bản thành nhiều đoạn, tạo từng file âm thanh, rồi ghép lại. Cách này ổn định hơn, dễ kiểm soát lỗi hơn, và giúp chất lượng cuối cùng đồng đều hơn.

@@ -1,0 +1,5 @@
+Xin chào, đây là project đọc tiếng Việt bằng giọng nam vi-VN-NamMinhNeural.
+
+Mặc định project đọc nội dung từ file TXT, xuất ra WAV 24 kHz mono trong thư mục outputs.
+
+Giọng này dùng Microsoft Edge neural TTS nên cần internet, nhưng âm sắc tự nhiên hơn các mô hình local đã thử trước đó.

@@ -1,0 +1,32 @@
+.venv/
+.env
+.env.*
+!.env.example
+.venv-vieneu/
+**/.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+**/.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+models/
+outputs/
+*.wav
+*.mp3
+*.m4a
+*.flac
+*.aac
+*.ogg
+*.opus
+*.aiff
+*.aif
+*.wma
+dist/
+*.egg-info/
+**/*.egg-info/
+
+# External research engine clones and their vendored dependencies are not part of
+# the runnable app. Keep reproducible scripts/notes in voice_projects instead.
+engines/

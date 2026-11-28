@@ -1,0 +1,342 @@
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Optional
+from uuid import uuid4
+
+
+DEFAULT_OUTPUT_DIR = Path("outputs")
+DEFAULT_ENGINE = "edge"
+DEFAULT_VOICE = "vi-VN-NamMinhNeural"
+DEFAULT_VIENEU_VOICE = "male"
+DEFAULT_RATE = "-4%"
+DEFAULT_PITCH = "+0Hz"
+DEFAULT_CHUNK_CHARS = 1800
+EDGE_VOICES = [
+    {"voice": "vi-VN-NamMinhNeural", "gender": "Male", "locale": "vi-VN", "default": True},
+    {"voice": "vi-VN-HoaiMyNeural", "gender": "Female", "locale": "vi-VN", "default": False},
+]
+
+
+@dataclass(frozen=True)
+class SpeechResult:
+    text: str
+    output_path: Path
+
+
+def validate_text(text: str) -> str:
+    normalized = " ".join(text.strip().split())
+    if not normalized:
+        raise ValueError("Text is empty.")
+    return normalized
+
+
+def _extract_json_value(data: Any, key: str) -> Any:
+    value = data
+    for part in key.split("."):
+        if isinstance(value, dict):
+            if part not in value:
+                raise KeyError(f"JSON key not found: {key}")
+            value = value[part]
+            continue
+
+        if isinstance(value, list) and part.isdigit():
+            index = int(part)
+            try:
+                value = value[index]
+            except IndexError as exc:
+                raise KeyError(f"JSON index out of range: {key}") from exc
+            continue
+
+        raise KeyError(f"Cannot resolve JSON key: {key}")
+    return value
+
+
+def _json_value_to_text(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, list):
+        return " ".join(_json_value_to_text(item) for item in value)
+    raise ValueError("JSON value must be a string, number, or list of strings/numbers.")
+
+
+def load_text_from_json(json_file: str, json_key: str = "text") -> str:
+    path = Path(json_file).expanduser()
+    with path.open("r", encoding="utf-8") as file:
+        data = json.load(file)
+
+    value = _extract_json_value(data, json_key)
+    return validate_text(_json_value_to_text(value))
+
+
+def load_text_from_file(text_file: str) -> str:
+    path = Path(text_file).expanduser()
+    return validate_text(path.read_text(encoding="utf-8"))
+
+
+def resolve_output_path(output: Optional[str], output_dir: Path = DEFAULT_OUTPUT_DIR) -> Path:
+    if output:
+        path = Path(output).expanduser()
+    else:
+        path = output_dir / f"speech-{uuid4().hex[:10]}.wav"
+
+    if path.suffix.lower() != ".wav":
+        path = path.with_suffix(".wav")
+    return path
+
+
+def _split_long_token(token: str, max_chars: int) -> list[str]:
+    return [token[index : index + max_chars] for index in range(0, len(token), max_chars)]
+
+
+def split_text_for_tts(text: str, max_chars: int = DEFAULT_CHUNK_CHARS) -> list[str]:
+    clean_text = validate_text(text)
+    if max_chars < 200:
+        raise ValueError("max_chars must be at least 200.")
+    if len(clean_text) <= max_chars:
+        return [clean_text]
+
+    sentences = re.split(r"(?<=[.!?。！？;:])\s+", clean_text)
+    chunks: list[str] = []
+    current = ""
+
+    def flush_current() -> None:
+        nonlocal current
+        if current:
+            chunks.append(current)
+            current = ""
+
+    for sentence in sentences:
+        sentence = sentence.strip()
+        if not sentence:
+            continue
+
+        if len(sentence) > max_chars:
+            flush_current()
+            words = sentence.split()
+            word_chunk = ""
+            for word in words:
+                if len(word) > max_chars:
+                    if word_chunk:
+                        chunks.append(word_chunk)
+                        word_chunk = ""
+                    chunks.extend(_split_long_token(word, max_chars))
+                    continue
+
+                candidate = f"{word_chunk} {word}".strip()
+                if len(candidate) <= max_chars:
+                    word_chunk = candidate
+                    continue
+                if word_chunk:
+                    chunks.append(word_chunk)
+                word_chunk = word
+            if word_chunk:
+                chunks.append(word_chunk)
+            continue
+
+        candidate = f"{current} {sentence}".strip()
+        if len(candidate) <= max_chars:
+            current = candidate
+            continue
+
+        flush_current()
+        current = sentence
+
+    flush_current()
+    return chunks
+
+
+def validate_edge_prosody(rate: str, pitch: str) -> tuple[str, str]:
+    if not re.fullmatch(r"[+-]\d+%", rate):
+        raise ValueError("Edge rate must look like -4%, +0%, or +10%.")
+    if not re.fullmatch(r"[+-]\d+Hz", pitch):
+        raise ValueError("Edge pitch must look like +0Hz, -2Hz, or +5Hz.")
+    return rate, pitch
+
+
+class EdgeSubprocessTTS:
+    def __init__(self, project_dir: Optional[Path] = None) -> None:
+        self.project_dir = project_dir or Path(__file__).resolve().parents[2]
+        self.edge_tts = self._find_edge_tts()
+        self.ffmpeg = shutil.which("ffmpeg")
+        if not self.edge_tts:
+            raise RuntimeError("Edge TTS is not installed. Run: ./run.sh install-edge")
+        if not self.ffmpeg:
+            raise RuntimeError("ffmpeg is required. Install ffmpeg, then run again.")
+
+    def _find_edge_tts(self) -> Optional[Path]:
+        candidates = [
+            self.project_dir / ".venv" / "bin" / "edge-tts",
+            self.project_dir / "voice_projects" / "edge-tts" / ".venv" / "bin" / "edge-tts",
+        ]
+        for candidate in candidates:
+            if candidate.exists() and os.access(candidate, os.X_OK):
+                return candidate
+
+        from_path = shutil.which("edge-tts")
+        return Path(from_path) if from_path else None
+
+    def _synthesize_chunk(self, text: str, voice: str, rate: str, pitch: str, temp_dir: Path, index: int) -> Path:
+        text_file = temp_dir / f"chunk-{index:03d}.txt"
+        mp3_file = temp_dir / f"chunk-{index:03d}.mp3"
+        wav_file = temp_dir / f"chunk-{index:03d}.wav"
+        text_file.write_text(text, encoding="utf-8")
+
+        subprocess.run(
+            [
+                str(self.edge_tts),
+                "--file",
+                str(text_file),
+                "--voice",
+                voice,
+                f"--rate={rate}",
+                f"--pitch={pitch}",
+                "--write-media",
+                str(mp3_file),
+            ],
+            cwd=self.project_dir,
+            check=True,
+        )
+        subprocess.run(
+            [
+                str(self.ffmpeg),
+                "-y",
+                "-loglevel",
+                "error",
+                "-i",
+                str(mp3_file),
+                "-ar",
+                "24000",
+                "-ac",
+                "1",
+                str(wav_file),
+            ],
+            check=True,
+        )
+        return wav_file
+
+    def _concat_wavs(self, wav_files: list[Path], output_path: Path, temp_dir: Path) -> None:
+        if len(wav_files) == 1:
+            shutil.copyfile(wav_files[0], output_path)
+            return
+
+        list_file = temp_dir / "concat.txt"
+        list_file.write_text(
+            "\n".join(f"file '{path.as_posix()}'" for path in wav_files),
+            encoding="utf-8",
+        )
+        subprocess.run(
+            [
+                str(self.ffmpeg),
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+                str(list_file),
+                "-c",
+                "copy",
+                str(output_path),
+            ],
+            check=True,
+        )
+
+    def speak(
+        self,
+        text: str,
+        output: Optional[str] = None,
+        voice: str = DEFAULT_VOICE,
+        rate: str = DEFAULT_RATE,
+        pitch: str = DEFAULT_PITCH,
+    ) -> SpeechResult:
+        clean_text = validate_text(text)
+        rate, pitch = validate_edge_prosody(rate, pitch)
+        output_path = resolve_output_path(output)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+
+        chunks = split_text_for_tts(clean_text)
+        with tempfile.TemporaryDirectory(prefix="edge-tts-") as temp_name:
+            temp_dir = Path(temp_name)
+            wav_files = [
+                self._synthesize_chunk(chunk, voice=voice, rate=rate, pitch=pitch, temp_dir=temp_dir, index=index)
+                for index, chunk in enumerate(chunks, start=1)
+            ]
+            self._concat_wavs(wav_files, output_path, temp_dir)
+
+        return SpeechResult(text=clean_text, output_path=output_path.resolve())
+
+
+class VieneuSubprocessTTS:
+    def __init__(self, project_dir: Optional[Path] = None) -> None:
+        self.project_dir = project_dir or Path(__file__).resolve().parents[2]
+        self.python = self.project_dir / ".venv-vieneu" / "bin" / "python"
+        if not self.python.exists():
+            raise RuntimeError("VieNeu is not installed. Run: ./run.sh install-vieneu")
+
+    def speak(self, text: str, output: Optional[str] = None, voice: str = DEFAULT_VIENEU_VOICE) -> SpeechResult:
+        clean_text = validate_text(text)
+        output_path = resolve_output_path(output)
+
+        with tempfile.NamedTemporaryFile(
+            "w",
+            suffix=".txt",
+            prefix="vieneu-text-",
+            encoding="utf-8",
+            delete=False,
+        ) as temp_file:
+            temp_file.write(clean_text)
+            temp_text_path = Path(temp_file.name)
+
+        try:
+            env = os.environ.copy()
+            env["PYTHONPATH"] = str(self.project_dir / "src")
+            subprocess.run(
+                [
+                    str(self.python),
+                    "-m",
+                    "vntts_local.vieneu_runner",
+                    "speak",
+                    "--text-file",
+                    str(temp_text_path),
+                    "--output",
+                    str(output_path),
+                    "--voice",
+                    voice,
+                ],
+                cwd=self.project_dir,
+                env=env,
+                check=True,
+            )
+        finally:
+            temp_text_path.unlink(missing_ok=True)
+
+        return SpeechResult(text=clean_text, output_path=output_path.resolve())
+
+
+def synthesize_speech(
+    text: str,
+    output: Optional[str] = None,
+    voice: str = DEFAULT_VOICE,
+    engine: str = DEFAULT_ENGINE,
+    rate: str = DEFAULT_RATE,
+    pitch: str = DEFAULT_PITCH,
+) -> SpeechResult:
+    if engine == "edge":
+        return EdgeSubprocessTTS().speak(text, output=output, voice=voice, rate=rate, pitch=pitch)
+    if engine == "vieneu":
+        if voice == DEFAULT_VOICE:
+            voice = DEFAULT_VIENEU_VOICE
+        return VieneuSubprocessTTS().speak(text, output=output, voice=voice)
+    raise ValueError("engine must be edge or vieneu.")

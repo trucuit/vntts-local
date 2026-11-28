@@ -1,0 +1,1 @@
+Chào anh, đây là bản demo so sánh giọng nam tiếng Việt. Đoạn này có câu ngắn, câu dài, dấu phẩy, và nhịp nói tự nhiên để nghe rõ giọng nào phù hợp nhất cho đọc nội dung từ file txt.

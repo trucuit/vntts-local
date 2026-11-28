@@ -1,0 +1,9 @@
+{
+  "text": "Xin chào, đây là ví dụ đọc tiếng Việt từ file JSON bằng giọng vi-VN-NamMinhNeural.",
+  "voice": {
+    "parts": [
+      "Đây là phần đầu đọc từ key lồng nhau.",
+      "Đây là phần thứ hai, được ghép lại thành một đoạn hoàn chỉnh."
+    ]
+  }
+}

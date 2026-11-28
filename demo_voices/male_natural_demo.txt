@@ -1,0 +1,1 @@
+Xin chào, đây là bản demo giọng nam tự nhiên hơn. Giọng này dùng mẫu Bình miền Bắc có sẵn trong VieNeu, phù hợp để đọc nội dung tiếng Việt local từ file txt.

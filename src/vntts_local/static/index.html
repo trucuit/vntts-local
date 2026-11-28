@@ -1,0 +1,862 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VN TTS NamMinh</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f5f3ee;
+        --ink: #17201b;
+        --muted: #657069;
+        --line: #d9d5c8;
+        --panel: #fffdf8;
+        --field: #fbfaf6;
+        --green: #0f8a5f;
+        --green-strong: #076b49;
+        --teal: #0b6f75;
+        --amber: #b96e12;
+        --danger: #b42318;
+        --shadow: 0 18px 45px rgba(34, 34, 22, 0.1);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: var(--bg);
+        color: var(--ink);
+        font-family:
+          Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+
+      button,
+      input,
+      select,
+      textarea {
+        font: inherit;
+      }
+
+      .skip-link {
+        position: absolute;
+        left: -999px;
+        top: 12px;
+        z-index: 10;
+        border-radius: 8px;
+        background: var(--ink);
+        color: #fff;
+        padding: 10px 12px;
+      }
+
+      .skip-link:focus {
+        left: 12px;
+      }
+
+      .shell {
+        min-height: 100vh;
+        display: grid;
+        grid-template-rows: auto 1fr;
+      }
+
+      header {
+        border-bottom: 1px solid var(--line);
+        background: rgba(255, 253, 248, 0.86);
+        backdrop-filter: blur(14px);
+      }
+
+      .topbar {
+        width: min(1180px, calc(100vw - 32px));
+        min-height: 68px;
+        margin: 0 auto;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+      }
+
+      .brand-mark {
+        width: 38px;
+        height: 38px;
+        display: grid;
+        place-items: center;
+        border-radius: 8px;
+        background: #123c31;
+        color: #b8ffe6;
+        font-weight: 800;
+      }
+
+      .brand h1 {
+        margin: 0;
+        font-size: 19px;
+        line-height: 1.1;
+        letter-spacing: 0;
+      }
+
+      .brand p {
+        margin: 4px 0 0;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .server-state {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 36px;
+        padding: 0 12px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel);
+        color: var(--muted);
+        white-space: nowrap;
+      }
+
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 999px;
+        background: var(--amber);
+      }
+
+      .dot.ok {
+        background: var(--green);
+      }
+
+      main {
+        width: min(1180px, calc(100vw - 32px));
+        margin: 28px auto 40px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 340px;
+        gap: 22px;
+        align-items: start;
+      }
+
+      .tool,
+      .side-panel {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel);
+        box-shadow: var(--shadow);
+      }
+
+      .tool {
+        min-width: 0;
+      }
+
+      .tool-head,
+      .panel-head {
+        min-height: 58px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        padding: 16px 18px;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .tool-head h2,
+      .panel-head h2 {
+        margin: 0;
+        font-size: 16px;
+        line-height: 1.2;
+      }
+
+      .counter {
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+        font-size: 13px;
+        white-space: nowrap;
+      }
+
+      .editor {
+        padding: 18px;
+      }
+
+      textarea {
+        width: 100%;
+        min-height: 360px;
+        resize: vertical;
+        display: block;
+        padding: 16px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--field);
+        color: var(--ink);
+        line-height: 1.62;
+        outline: none;
+      }
+
+      textarea[disabled] {
+        opacity: 0.56;
+      }
+
+      textarea:focus,
+      select:focus,
+      input:focus {
+        border-color: var(--green);
+        box-shadow: 0 0 0 3px rgba(15, 138, 95, 0.16);
+      }
+
+      .actions {
+        margin-top: 14px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        flex-wrap: wrap;
+      }
+
+      .button-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      button,
+      .download-link {
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        padding: 0 14px;
+        cursor: pointer;
+        text-decoration: none;
+        transition:
+          transform 0.12s ease,
+          background 0.12s ease,
+          border-color 0.12s ease;
+      }
+
+      button:active,
+      .download-link:active {
+        transform: translateY(1px);
+      }
+
+      .primary {
+        background: var(--green);
+        color: white;
+      }
+
+      .primary:hover {
+        background: var(--green-strong);
+      }
+
+      .secondary,
+      .download-link {
+        background: #ffffff;
+        color: var(--ink);
+        border-color: var(--line);
+      }
+
+      .secondary:hover,
+      .download-link:hover {
+        border-color: #b7b09f;
+      }
+
+      button:disabled {
+        cursor: wait;
+        opacity: 0.68;
+      }
+
+      .status {
+        min-height: 22px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .status.error {
+        color: var(--danger);
+      }
+
+      .status.success {
+        color: var(--green-strong);
+      }
+
+      .side-panel {
+        overflow: hidden;
+      }
+
+      .settings {
+        display: grid;
+        gap: 16px;
+        padding: 18px;
+      }
+
+      label {
+        display: grid;
+        gap: 7px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      select,
+      input {
+        width: 100%;
+        min-height: 44px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--field);
+        color: var(--ink);
+        padding: 0 12px;
+        outline: none;
+      }
+
+      .grid-2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+      }
+
+      .file-picker {
+        display: grid;
+        gap: 8px;
+      }
+
+      .file-picker-title {
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .file-drop {
+        display: grid;
+        gap: 10px;
+        border: 1px dashed #b8b19f;
+        border-radius: 8px;
+        background: #fff;
+        padding: 12px;
+      }
+
+      .file-drop.drag-over {
+        border-color: var(--green);
+        background: #effaf5;
+        box-shadow: 0 0 0 3px rgba(15, 138, 95, 0.14);
+      }
+
+      .file-drop-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .file-meta {
+        min-height: 20px;
+        color: var(--muted);
+        font-size: 13px;
+        overflow-wrap: anywhere;
+      }
+
+      .path-fallback {
+        margin-top: 2px;
+      }
+
+      .mode-row {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      .mode-row button,
+      .preset-row button {
+        min-width: 0;
+        min-height: 44px;
+        padding: 0 8px;
+        border-color: var(--line);
+        background: #fff;
+        color: var(--ink);
+      }
+
+      .mode-row button.active,
+      .preset-row button.active {
+        border-color: var(--teal);
+        background: #e7f4f2;
+      }
+
+      .preset-row {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      .audio-box {
+        border-top: 1px solid var(--line);
+        padding: 18px;
+        display: grid;
+        gap: 12px;
+      }
+
+      audio {
+        width: 100%;
+        height: 42px;
+      }
+
+      .file-path {
+        min-height: 34px;
+        overflow-wrap: anywhere;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.45;
+      }
+
+      .hidden {
+        display: none !important;
+      }
+
+      @media (max-width: 900px) {
+        main {
+          grid-template-columns: 1fr;
+        }
+
+        .side-panel {
+          order: -1;
+        }
+      }
+
+      @media (max-width: 620px) {
+        .topbar {
+          width: min(100vw - 24px, 1180px);
+          align-items: flex-start;
+          flex-direction: column;
+          padding: 14px 0;
+        }
+
+        main {
+          width: min(100vw - 24px, 1180px);
+          margin-top: 18px;
+        }
+
+        .tool-head,
+        .panel-head,
+        .editor,
+        .settings,
+        .audio-box {
+          padding: 14px;
+        }
+
+        textarea {
+          min-height: 300px;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          scroll-behavior: auto !important;
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip-link" href="#mainContent">Tới nội dung</a>
+    <div class="shell">
+      <header>
+        <div class="topbar">
+          <div class="brand">
+            <div class="brand-mark">VN</div>
+            <div>
+              <h1>VN TTS NamMinh</h1>
+              <p>Edge neural voice · không giới hạn ký tự</p>
+            </div>
+          </div>
+          <div class="server-state" id="serverState"><span class="dot" id="serverDot"></span><span id="serverText">Đang kiểm tra</span></div>
+        </div>
+      </header>
+
+      <main id="mainContent">
+        <section class="tool" aria-label="Text to speech">
+          <div class="tool-head">
+            <h2 id="sourceTitle">Văn bản</h2>
+            <div class="counter" id="textCounter">0 ký tự · không giới hạn</div>
+          </div>
+          <div class="editor">
+            <textarea id="textInput" spellcheck="false">Xin chào, đây là bản đọc thử bằng giọng vi-VN-NamMinhNeural. Bạn có thể dán nội dung dài vào đây, hệ thống sẽ tự chia đoạn rồi ghép lại thành một file WAV để nghe lại ngay trong trình duyệt.</textarea>
+            <div class="actions">
+              <div class="button-row">
+                <button class="primary" id="generateButton" type="button">Tạo audio</button>
+                <button class="secondary" id="sampleButton" type="button">Demo 1 phút</button>
+                <button class="secondary" id="clearButton" type="button">Xoá</button>
+              </div>
+              <div class="status" id="statusText" aria-live="polite"></div>
+            </div>
+          </div>
+        </section>
+
+        <aside class="side-panel" aria-label="Settings">
+          <div class="panel-head">
+            <h2>Thiết lập</h2>
+          </div>
+          <div class="settings">
+            <label>
+              Nguồn
+              <div class="mode-row" aria-label="Input source">
+                <button class="active" type="button" data-mode="text">Text</button>
+                <button type="button" data-mode="txt">TXT</button>
+                <button type="button" data-mode="json">JSON</button>
+              </div>
+            </label>
+
+            <div id="filePickerGroup" class="file-picker hidden">
+              <div class="file-picker-title">File</div>
+              <div class="file-drop" id="fileDrop">
+                <div class="file-drop-row">
+                  <button class="secondary" id="chooseFileButton" type="button">Chọn file</button>
+                  <button class="secondary hidden" id="clearFileButton" type="button">Bỏ file</button>
+                </div>
+                <div class="file-meta" id="selectedFileMeta">Chưa chọn file. Hỗ trợ TXT và JSON.</div>
+                <input id="fileInput" type="file" class="hidden" accept=".txt,.json,text/plain,application/json" />
+              </div>
+            </div>
+
+            <label id="filePathLabel" class="path-fallback hidden">
+              Path trong project
+              <input id="sourcePathInput" value="examples/script.txt" spellcheck="false" />
+            </label>
+
+            <label id="jsonKeyLabel" class="hidden">
+              JSON key
+              <input id="jsonKeyInput" value="text" spellcheck="false" />
+            </label>
+
+            <label>
+              Voice
+              <select id="voiceSelect"></select>
+            </label>
+
+            <div class="grid-2">
+              <label>
+                Rate
+                <input id="rateInput" value="-4%" inputmode="text" />
+              </label>
+              <label>
+                Pitch
+                <input id="pitchInput" value="+0Hz" inputmode="text" />
+              </label>
+            </div>
+
+            <label>
+              Output
+              <input id="outputInput" value="outputs/ui-namminh.wav" spellcheck="false" />
+            </label>
+
+            <div class="preset-row" aria-label="Rate presets">
+              <button type="button" data-rate="-8%">Chậm</button>
+              <button class="active" type="button" data-rate="-4%">Tự nhiên</button>
+              <button type="button" data-rate="+2%">Nhanh</button>
+            </div>
+          </div>
+
+          <div class="audio-box">
+            <audio id="audioPlayer" controls></audio>
+            <a class="download-link hidden" id="downloadLink" href="#" download>Tải WAV</a>
+            <div class="file-path" id="filePath"></div>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <script>
+      const textInput = document.querySelector("#textInput");
+      const textCounter = document.querySelector("#textCounter");
+      const sourceTitle = document.querySelector("#sourceTitle");
+      const voiceSelect = document.querySelector("#voiceSelect");
+      const rateInput = document.querySelector("#rateInput");
+      const pitchInput = document.querySelector("#pitchInput");
+      const outputInput = document.querySelector("#outputInput");
+      const sourcePathInput = document.querySelector("#sourcePathInput");
+      const jsonKeyInput = document.querySelector("#jsonKeyInput");
+      const filePickerGroup = document.querySelector("#filePickerGroup");
+      const filePathLabel = document.querySelector("#filePathLabel");
+      const jsonKeyLabel = document.querySelector("#jsonKeyLabel");
+      const fileInput = document.querySelector("#fileInput");
+      const fileDrop = document.querySelector("#fileDrop");
+      const chooseFileButton = document.querySelector("#chooseFileButton");
+      const clearFileButton = document.querySelector("#clearFileButton");
+      const selectedFileMeta = document.querySelector("#selectedFileMeta");
+      const generateButton = document.querySelector("#generateButton");
+      const sampleButton = document.querySelector("#sampleButton");
+      const clearButton = document.querySelector("#clearButton");
+      const statusText = document.querySelector("#statusText");
+      const audioPlayer = document.querySelector("#audioPlayer");
+      const downloadLink = document.querySelector("#downloadLink");
+      const filePath = document.querySelector("#filePath");
+      const serverDot = document.querySelector("#serverDot");
+      const serverText = document.querySelector("#serverText");
+      const modeButtons = Array.from(document.querySelectorAll("[data-mode]"));
+      const presetButtons = Array.from(document.querySelectorAll("[data-rate]"));
+      let inputMode = "text";
+      let selectedSourceFile = null;
+      let selectedSourceText = "";
+
+      const oneMinuteSample =
+        "Bản chất của cung cầu không chỉ nằm ở số lượng hàng hóa có mặt trên thị trường. Nó còn nằm ở cách người bán tạo cảm giác khan hiếm, cách người mua phản ứng với nỗi sợ bỏ lỡ, và cách giá cả được đẩy lên trước khi chúng ta kịp nhận ra mình đang bị dẫn dắt. Khi một món hàng được giới hạn về thời gian, về số lượng, hoặc được gắn với câu chuyện đặc biệt, não bộ thường đánh giá nó cao hơn giá trị sử dụng thật. Vì vậy, người tiêu dùng cần chậm lại một nhịp, so sánh nhu cầu thật với cảm xúc nhất thời, rồi mới quyết định xuống tiền. Một thị trường minh bạch giúp người mua có thêm lựa chọn, còn một thị trường dựa trên khan hiếm giả tạo thường khiến chúng ta trả tiền cho cảm giác, hơn là cho giá trị.";
+
+      function setStatus(message, type = "") {
+        statusText.textContent = message;
+        statusText.className = `status ${type}`.trim();
+      }
+
+      function updateCounter() {
+        if (inputMode === "text") {
+          const length = textInput.value.trim().length;
+          const estimatedChunks = Math.max(1, Math.ceil(length / 1800));
+          textCounter.textContent = `${length.toLocaleString("vi-VN")} ký tự · ${estimatedChunks.toLocaleString("vi-VN")} đoạn · không giới hạn`;
+          return;
+        }
+        textCounter.textContent = inputMode === "txt" ? "TXT · không giới hạn" : "JSON · không giới hạn";
+      }
+
+      function audioUrl(path) {
+        return `/audio?path=${encodeURIComponent(path)}`;
+      }
+
+      function formatBytes(bytes) {
+        if (bytes < 1024) return `${bytes} B`;
+        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+        return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+      }
+
+      function resolveJsonPath(data, path) {
+        return path.split(".").reduce((value, part) => {
+          if (Array.isArray(value) && /^\\d+$/.test(part)) return value[Number(part)];
+          if (value && typeof value === "object" && part in value) return value[part];
+          throw new Error(`Không tìm thấy JSON key: ${path}`);
+        }, data);
+      }
+
+      function jsonValueToText(value) {
+        if (typeof value === "string") return value;
+        if (typeof value === "number") return String(value);
+        if (Array.isArray(value)) return value.map(jsonValueToText).join(" ");
+        throw new Error("JSON key phải là string, number, hoặc list.");
+      }
+
+      function clearSelectedFile() {
+        selectedSourceFile = null;
+        selectedSourceText = "";
+        fileInput.value = "";
+        clearFileButton.classList.add("hidden");
+        selectedFileMeta.textContent = "Chưa chọn file. Hỗ trợ TXT và JSON.";
+        setStatus("");
+        updateCounter();
+      }
+
+      async function useSelectedFile(file) {
+        if (!file) return;
+        const lowerName = file.name.toLowerCase();
+        if (inputMode === "txt" && !lowerName.endsWith(".txt")) {
+          throw new Error("Mode TXT chỉ nhận file .txt.");
+        }
+        if (inputMode === "json" && !lowerName.endsWith(".json")) {
+          throw new Error("Mode JSON chỉ nhận file .json.");
+        }
+
+        selectedSourceFile = file;
+        selectedSourceText = await file.text();
+        selectedFileMeta.textContent = `${file.name} · ${formatBytes(file.size)}`;
+        clearFileButton.classList.remove("hidden");
+        setStatus("Đã chọn file.", "success");
+        updateCounter();
+      }
+
+      async function loadVoices() {
+        const response = await fetch("/voices");
+        if (!response.ok) throw new Error("Không tải được danh sách voice.");
+        const data = await response.json();
+        voiceSelect.innerHTML = "";
+        for (const item of data.voices) {
+          const option = document.createElement("option");
+          option.value = item.voice;
+          option.textContent = `${item.voice} · ${item.gender}`;
+          option.selected = item.voice === data.default;
+          voiceSelect.appendChild(option);
+        }
+      }
+
+      async function checkHealth() {
+        try {
+          const response = await fetch("/health");
+          if (!response.ok) throw new Error("Server lỗi");
+          serverDot.classList.add("ok");
+          serverText.textContent = "Server sẵn sàng";
+        } catch {
+          serverDot.classList.remove("ok");
+          serverText.textContent = "Server chưa sẵn sàng";
+        }
+      }
+
+      async function generateAudio() {
+        const text = textInput.value.trim();
+        const sourcePath = sourcePathInput.value.trim();
+        const output = outputInput.value.trim();
+
+        if (inputMode === "text" && !text) {
+          setStatus("Chưa có nội dung.", "error");
+          textInput.focus();
+          return;
+        }
+
+        if (inputMode !== "text" && !selectedSourceFile && !sourcePath) {
+          setStatus("Chọn file hoặc nhập path trong project.", "error");
+          chooseFileButton.focus();
+          return;
+        }
+
+        generateButton.disabled = true;
+        generateButton.textContent = "Đang tạo...";
+        document.querySelector("main").setAttribute("aria-busy", "true");
+        setStatus("Đang tạo audio, text dài sẽ tự chia đoạn rồi ghép lại...");
+
+        try {
+          const payload = {
+            voice: voiceSelect.value,
+            rate: rateInput.value.trim(),
+            pitch: pitchInput.value.trim(),
+          };
+
+          if (output) payload.output = output;
+          if (inputMode === "text") payload.text = text;
+          if (inputMode === "txt") {
+            if (selectedSourceFile) payload.text = selectedSourceText;
+            else payload.text_file = sourcePath;
+          }
+          if (inputMode === "json") {
+            const jsonKey = jsonKeyInput.value.trim() || "text";
+            if (selectedSourceFile) {
+              const data = JSON.parse(selectedSourceText);
+              payload.text = jsonValueToText(resolveJsonPath(data, jsonKey));
+            } else {
+              payload.json_file = sourcePath;
+              payload.json_key = jsonKey;
+            }
+          }
+
+          const response = await fetch("/tts", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+
+          const data = await response.json();
+          if (!response.ok) {
+            throw new Error(data.detail || "Tạo audio thất bại.");
+          }
+
+          const url = audioUrl(data.output_path);
+          audioPlayer.src = `${url}&t=${Date.now()}`;
+          downloadLink.href = url;
+          downloadLink.classList.remove("hidden");
+          filePath.textContent = data.output_path;
+          setStatus("Đã tạo audio.", "success");
+          await audioPlayer.play().catch(() => undefined);
+        } catch (error) {
+          setStatus(error.message, "error");
+        } finally {
+          generateButton.disabled = false;
+          generateButton.textContent = "Tạo audio";
+          document.querySelector("main").removeAttribute("aria-busy");
+        }
+      }
+
+      textInput.addEventListener("input", updateCounter);
+      generateButton.addEventListener("click", generateAudio);
+      sampleButton.addEventListener("click", () => {
+        document.querySelector('[data-mode="text"]').click();
+        textInput.value = oneMinuteSample;
+        updateCounter();
+        setStatus("");
+      });
+      clearButton.addEventListener("click", () => {
+        if (inputMode === "text") {
+          textInput.value = "";
+        } else {
+          clearSelectedFile();
+          sourcePathInput.value = "";
+        }
+        updateCounter();
+        setStatus("");
+        if (inputMode === "text") textInput.focus();
+        else chooseFileButton.focus();
+      });
+
+      chooseFileButton.addEventListener("click", () => fileInput.click());
+      clearFileButton.addEventListener("click", clearSelectedFile);
+      fileInput.addEventListener("change", async () => {
+        try {
+          await useSelectedFile(fileInput.files?.[0]);
+        } catch (error) {
+          clearSelectedFile();
+          setStatus(error.message, "error");
+        }
+      });
+
+      for (const eventName of ["dragenter", "dragover"]) {
+        fileDrop.addEventListener(eventName, (event) => {
+          event.preventDefault();
+          if (inputMode !== "text") fileDrop.classList.add("drag-over");
+        });
+      }
+
+      for (const eventName of ["dragleave", "drop"]) {
+        fileDrop.addEventListener(eventName, (event) => {
+          event.preventDefault();
+          fileDrop.classList.remove("drag-over");
+        });
+      }
+
+      fileDrop.addEventListener("drop", async (event) => {
+        try {
+          await useSelectedFile(event.dataTransfer?.files?.[0]);
+        } catch (error) {
+          clearSelectedFile();
+          setStatus(error.message, "error");
+        }
+      });
+
+      for (const button of modeButtons) {
+        button.addEventListener("click", () => {
+          inputMode = button.dataset.mode;
+          modeButtons.forEach((item) => item.classList.toggle("active", item === button));
+          const isFileMode = inputMode !== "text";
+          filePickerGroup.classList.toggle("hidden", !isFileMode);
+          filePathLabel.classList.toggle("hidden", !isFileMode);
+          jsonKeyLabel.classList.toggle("hidden", inputMode !== "json");
+          textInput.disabled = isFileMode;
+          sourceTitle.textContent = inputMode === "text" ? "Văn bản" : inputMode === "txt" ? "TXT file" : "JSON file";
+          sourcePathInput.value = inputMode === "json" ? "examples/script.json" : "examples/script.txt";
+          fileInput.accept = inputMode === "json" ? ".json,application/json" : ".txt,text/plain";
+          clearSelectedFile();
+          updateCounter();
+          setStatus("");
+        });
+      }
+
+      for (const button of presetButtons) {
+        button.addEventListener("click", () => {
+          rateInput.value = button.dataset.rate;
+          presetButtons.forEach((item) => item.classList.toggle("active", item === button));
+        });
+      }
+
+      updateCounter();
+      checkHealth();
+      loadVoices().catch((error) => setStatus(error.message, "error"));
+    </script>
+  </body>
+</html>
