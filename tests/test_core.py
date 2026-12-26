@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from vntts_local.core import (
+    _sanitize_edge_chunk,
     load_text_from_file,
     load_text_from_json,
     resolve_output_path,
@@ -81,3 +82,10 @@ def test_validate_edge_prosody_accepts_edge_format() -> None:
 def test_validate_edge_prosody_rejects_bad_format() -> None:
     with pytest.raises(ValueError):
         validate_edge_prosody("slow", "+0Hz")
+
+
+def test_sanitize_edge_chunk_preserves_english_acronyms() -> None:
+    out = _sanitize_edge_chunk("Dùng ESLint, API, BGM và DIY cho dự án")
+    assert out == "Dùng ESLint, API, BGM và DIY cho dự án."
+    assert "nhạc nền" not in out
+    assert "thủ công" not in out

@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
@@ -18,7 +19,7 @@ DEFAULT_VOICE = "vi-VN-NamMinhNeural"
 DEFAULT_VIENEU_VOICE = "male"
 DEFAULT_RATE = "-4%"
 DEFAULT_PITCH = "+0Hz"
-DEFAULT_CHUNK_CHARS = 1800
+DEFAULT_CHUNK_CHARS = 1200
 EDGE_VOICES = [
     {"voice": "vi-VN-NamMinhNeural", "gender": "Male", "locale": "vi-VN", "default": True},
     {"voice": "vi-VN-HoaiMyNeural", "gender": "Female", "locale": "vi-VN", "default": False},
@@ -163,6 +164,22 @@ def validate_edge_prosody(rate: str, pitch: str) -> tuple[str, str]:
     return rate, pitch
 
 
+def _sanitize_edge_chunk(text: str) -> str:
+    """Sanitize punctuation for Edge-TTS while keeping English acronyms verbatim."""
+    # Keep English acronyms/tech terms (BGM, DIY, ESLint, API, ...) in English rather
+    # than translating them into Vietnamese words so neural Edge TTS reads them cleanly.
+    clean_chunk = text.replace("…", ".")
+    clean_chunk = clean_chunk.replace(":", ",")
+    clean_chunk = clean_chunk.replace("*", "")
+    clean_chunk = re.sub(r"_{3,}", "", clean_chunk)
+    clean_chunk = re.sub(r"\.{2,}", ".", clean_chunk)
+    clean_chunk = re.sub(r"[:;,\.…\s]+$", "", clean_chunk.strip())
+    clean_chunk = re.sub(r"['’]”", "”", clean_chunk)
+    if not clean_chunk.endswith((".", "!", "?", "”", '"', ")")):
+        clean_chunk += "."
+    return clean_chunk
+
+
 class EdgeSubprocessTTS:
     def __init__(self, project_dir: Optional[Path] = None) -> None:
         self.project_dir = project_dir or Path(__file__).resolve().parents[2]
@@ -185,27 +202,62 @@ class EdgeSubprocessTTS:
         from_path = shutil.which("edge-tts")
         return Path(from_path) if from_path else None
 
-    def _synthesize_chunk(self, text: str, voice: str, rate: str, pitch: str, temp_dir: Path, index: int) -> Path:
+    def _synthesize_chunk(
+        self,
+        text: str,
+        voice: str,
+        rate: str,
+        pitch: str,
+        temp_dir: Path,
+        index: int,
+        max_retries: int = 6,
+    ) -> Path:
         text_file = temp_dir / f"chunk-{index:03d}.txt"
         mp3_file = temp_dir / f"chunk-{index:03d}.mp3"
         wav_file = temp_dir / f"chunk-{index:03d}.wav"
-        text_file.write_text(text, encoding="utf-8")
 
-        subprocess.run(
-            [
-                str(self.edge_tts),
-                "--file",
-                str(text_file),
-                "--voice",
-                voice,
-                f"--rate={rate}",
-                f"--pitch={pitch}",
-                "--write-media",
-                str(mp3_file),
-            ],
-            cwd=self.project_dir,
-            check=True,
-        )
+        clean_chunk = _sanitize_edge_chunk(text)
+        text_file.write_text(clean_chunk, encoding="utf-8")
+
+        cmd = [
+            str(self.edge_tts),
+            "--file",
+            str(text_file),
+            "--voice",
+            voice,
+            f"--rate={rate}",
+            f"--pitch={pitch}",
+            "--write-media",
+            str(mp3_file),
+        ]
+
+        last_exc: Optional[Exception] = None
+        for attempt in range(1, max_retries + 1):
+            try:
+                subprocess.run(
+                    cmd,
+                    cwd=self.project_dir,
+                    check=True,
+                    timeout=180,
+                )
+                if mp3_file.exists() and mp3_file.stat().st_size > 0:
+                    break
+                raise RuntimeError(f"Edge TTS generated empty audio for chunk {index}")
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired, RuntimeError) as exc:
+                last_exc = exc
+                if mp3_file.exists():
+                    try:
+                        mp3_file.unlink()
+                    except OSError:
+                        pass
+                if attempt < max_retries:
+                    backoff = 5.0 * (2 ** (attempt - 1))
+                    time.sleep(backoff)
+        else:
+            raise RuntimeError(
+                f"Failed to synthesize chunk {index} after {max_retries} attempts: {last_exc}"
+            )
+
         subprocess.run(
             [
                 str(self.ffmpeg),
@@ -267,13 +319,24 @@ class EdgeSubprocessTTS:
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
         chunks = split_text_for_tts(clean_text)
-        with tempfile.TemporaryDirectory(prefix="edge-tts-") as temp_name:
-            temp_dir = Path(temp_name)
-            wav_files = [
-                self._synthesize_chunk(chunk, voice=voice, rate=rate, pitch=pitch, temp_dir=temp_dir, index=index)
-                for index, chunk in enumerate(chunks, start=1)
-            ]
-            self._concat_wavs(wav_files, output_path, temp_dir)
+        temp_base = self.project_dir / "tmp"
+        temp_base.mkdir(parents=True, exist_ok=True)
+        temp_dir = temp_base / f"{output_path.stem}-tmp"
+        temp_dir.mkdir(parents=True, exist_ok=True)
+        wav_files = []
+        for index, chunk in enumerate(chunks, start=1):
+            chunk_wav = temp_dir / f"chunk-{index:03d}.wav"
+            if chunk_wav.exists() and chunk_wav.stat().st_size > 1024:
+                wav_files.append(chunk_wav)
+                continue
+            if index > 1:
+                time.sleep(3.5)
+            wav_path = self._synthesize_chunk(
+                chunk, voice=voice, rate=rate, pitch=pitch, temp_dir=temp_dir, index=index
+            )
+            wav_files.append(wav_path)
+        self._concat_wavs(wav_files, output_path, temp_dir)
+        shutil.rmtree(temp_dir, ignore_errors=True)
 
         return SpeechResult(text=clean_text, output_path=output_path.resolve())
 
@@ -289,11 +352,14 @@ class VieneuSubprocessTTS:
         clean_text = validate_text(text)
         output_path = resolve_output_path(output)
 
+        temp_base = self.project_dir / "tmp"
+        temp_base.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(
             "w",
             suffix=".txt",
             prefix="vieneu-text-",
             encoding="utf-8",
+            dir=temp_base,
             delete=False,
         ) as temp_file:
             temp_file.write(clean_text)
