@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from vntts_local.core import (
+    EdgeSubprocessTTS,
     _sanitize_edge_chunk,
     load_text_from_file,
     load_text_from_json,
@@ -89,3 +90,32 @@ def test_sanitize_edge_chunk_preserves_english_acronyms() -> None:
     assert out == "Dùng ESLint, API, BGM và DIY cho dự án."
     assert "nhạc nền" not in out
     assert "thủ công" not in out
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{}, {"text": "Hai."}, {"voice": "vi-VN-HoaiMyNeural"}, {"rate": "+0%"}, {"pitch": "+5Hz"}],
+)
+def test_edge_resume_reuses_chunks_only_for_identical_input(tmp_path, monkeypatch, change) -> None:
+    tts = EdgeSubprocessTTS.__new__(EdgeSubprocessTTS)
+    tts.project_dir = tmp_path
+    synthesized: list[str] = []
+
+    def fake_synthesize(text, *, voice, rate, pitch, temp_dir, index):
+        synthesized.append(text)
+        wav = temp_dir / f"chunk-{index:03d}.wav"
+        wav.write_bytes(b"x" * 2048)
+        return wav
+
+    def interrupted(*args):
+        raise RuntimeError("interrupted")
+
+    monkeypatch.setattr(tts, "_synthesize_chunk", fake_synthesize)
+    monkeypatch.setattr(tts, "_concat_wavs", interrupted)
+    request = {"text": "Một.", "output": str(tmp_path / "a.wav"), "voice": "vi-VN-NamMinhNeural",
+               "rate": "-4%", "pitch": "+0Hz"}
+    for call in (request, {**request, **change}):
+        with pytest.raises(RuntimeError, match="interrupted"):
+            tts.speak(**call)
+
+    assert len(synthesized) == (2 if change else 1)

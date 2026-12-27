@@ -13,6 +13,7 @@ __pycache__/
 .mypy_cache/
 models/
 outputs/
+/tmp/
 *.wav
 *.mp3
 *.m4a

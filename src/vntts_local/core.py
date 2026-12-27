@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -180,6 +181,13 @@ def _sanitize_edge_chunk(text: str) -> str:
     return clean_chunk
 
 
+def _resume_dir_name(output_path: Path, chunks: list[str], voice: str, rate: str, pitch: str) -> str:
+    """Name the resume folder after everything that shapes the audio, so changed input never reuses old chunks."""
+    key = json.dumps([str(output_path.resolve()), voice, rate, pitch, chunks], ensure_ascii=False)
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+    return f"{output_path.stem}-{digest}-tmp"
+
+
 class EdgeSubprocessTTS:
     def __init__(self, project_dir: Optional[Path] = None) -> None:
         self.project_dir = project_dir or Path(__file__).resolve().parents[2]
@@ -321,7 +329,7 @@ class EdgeSubprocessTTS:
         chunks = split_text_for_tts(clean_text)
         temp_base = self.project_dir / "tmp"
         temp_base.mkdir(parents=True, exist_ok=True)
-        temp_dir = temp_base / f"{output_path.stem}-tmp"
+        temp_dir = temp_base / _resume_dir_name(output_path, chunks, voice, rate, pitch)
         temp_dir.mkdir(parents=True, exist_ok=True)
         wav_files = []
         for index, chunk in enumerate(chunks, start=1):
